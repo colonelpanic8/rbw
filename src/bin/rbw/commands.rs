@@ -1273,12 +1273,26 @@ pub fn config_set(key: &str, value: &str) -> anyhow::Result<()> {
             config.login_method = match value {
                 "password" => rbw::config::LoginMethod::Password,
                 "passkey" => rbw::config::LoginMethod::Passkey,
+                "yubikey" => rbw::config::LoginMethod::Yubikey,
                 _ => {
-                    anyhow::bail!("login_method must be password or passkey")
+                    anyhow::bail!(
+                        "login_method must be password, passkey, or yubikey"
+                    )
                 }
             };
         }
         "passkey_helper" => config.passkey_helper = value.to_string(),
+        "yubikey_helper" => config.yubikey_helper = value.to_string(),
+        "yubikey_slot" => {
+            let slot: u8 = value
+                .parse()
+                .context("failed to parse value for yubikey_slot")?;
+            anyhow::ensure!(
+                slot == 1 || slot == 2,
+                "yubikey_slot must be 1 or 2"
+            );
+            config.yubikey_slot = slot;
+        }
         _ => return Err(anyhow::anyhow!("invalid config key: {key}")),
     }
     config.save()?;
@@ -1313,6 +1327,12 @@ pub fn config_unset(key: &str) -> anyhow::Result<()> {
         }
         "passkey_helper" => {
             config.passkey_helper = rbw::config::default_passkey_helper();
+        }
+        "yubikey_helper" => {
+            config.yubikey_helper = rbw::config::default_yubikey_helper();
+        }
+        "yubikey_slot" => {
+            config.yubikey_slot = rbw::config::default_yubikey_slot();
         }
         _ => return Err(anyhow::anyhow!("invalid config key: {key}")),
     }

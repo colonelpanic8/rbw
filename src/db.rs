@@ -189,6 +189,8 @@ pub struct Db {
     pub protected_org_keys: std::collections::HashMap<String, String>,
     #[serde(default)]
     pub passkey: Option<crate::passkey::CachedUnlock>,
+    #[serde(default)]
+    pub yubikey_chalresp: Option<crate::yubikey::CachedUnlock>,
 
     pub entries: Vec<Entry>,
 }

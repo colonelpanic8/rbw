@@ -384,6 +384,33 @@ async fn login_success(
 
     match res {
         Ok((keys, org_keys)) => {
+            let config = rbw::config::Config::load_async().await?;
+            if config.login_method == rbw::config::LoginMethod::Yubikey
+                && rbw::yubikey::is_present()
+            {
+                let mut db = load_db().await?;
+                match rbw::yubikey::enroll(
+                    &config.yubikey_helper,
+                    config.yubikey_slot,
+                    &keys,
+                )
+                .await
+                {
+                    Ok(cached) => {
+                        db.yubikey_chalresp = Some(cached);
+                        if let Err(e) = save_db(&db).await {
+                            eprintln!(
+                                "failed to save YubiKey unlock key: {e:#}"
+                            );
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!(
+                            "failed to enroll YubiKey challenge-response unlock: {e:#}"
+                        );
+                    }
+                }
+            }
             let mut state = state.lock().await;
             state.priv_key = Some(keys);
             state.org_keys = Some(org_keys);
@@ -410,7 +437,46 @@ async fn unlock_state(
         let config = rbw::config::Config::load_async().await?;
         let passkey_method =
             config.login_method == rbw::config::LoginMethod::Passkey;
+        let yubikey_method =
+            config.login_method == rbw::config::LoginMethod::Yubikey;
+        let mut yubikey_failed = false;
         let mut passkey_error = None;
+
+        if yubikey_method && rbw::yubikey::is_present() {
+            if let (Some(cached), Some(protected_private_key)) =
+                (&db.yubikey_chalresp, db.protected_private_key.as_deref())
+            {
+                match rbw::yubikey::unlock(&config.yubikey_helper, cached)
+                    .await
+                {
+                    Ok(user_key) => {
+                        match rbw::actions::unlock_with_key(
+                            user_key,
+                            protected_private_key,
+                            &db.protected_org_keys,
+                        ) {
+                            Ok((keys, org_keys)) => {
+                                unlock_success(state, keys, org_keys).await?;
+                                return Ok(());
+                            }
+                            Err(e) => {
+                                yubikey_failed = true;
+                                eprintln!(
+                                    "YubiKey unlock failed, falling back to master password: {e:#}"
+                                );
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        yubikey_failed = true;
+                        eprintln!(
+                            "YubiKey unlock failed, falling back to master password: {e:#}"
+                        );
+                    }
+                }
+            }
+        }
+
         if passkey_method
             && db.passkey.is_some()
             && crate::passkey::security_key_present(&config).await
@@ -448,12 +514,12 @@ async fn unlock_state(
         let memory = db.memory;
         let parallelism = db.parallelism;
 
-        let Some(protected_key) = db.protected_key else {
+        let Some(ref protected_key) = db.protected_key else {
             return Err(anyhow::anyhow!(
                 "failed to find protected key in db"
             ));
         };
-        let Some(protected_private_key) = db.protected_private_key else {
+        let Some(ref protected_private_key) = db.protected_private_key else {
             return Err(anyhow::anyhow!(
                 "failed to find protected private key in db"
             ));
@@ -478,6 +544,23 @@ async fn unlock_state(
                         "Unlock the local database for '{}' with your master password",
                         rbw::dirs::profile()
                     )
+                } else if yubikey_method {
+                    if !rbw::yubikey::is_present() {
+                        format!(
+                            "No YubiKey detected. Unlock the local database for '{}' with your master password",
+                            rbw::dirs::profile()
+                        )
+                    } else if db.yubikey_chalresp.is_none() {
+                        format!(
+                            "Unlock the local database for '{}' with your master password to enroll your YubiKey",
+                            rbw::dirs::profile()
+                        )
+                    } else {
+                        format!(
+                            "Unlock the local database for '{}' with your master password",
+                            rbw::dirs::profile()
+                        )
+                    }
                 } else if passkey_method {
                     format!(
                         "No security key detected. Unlock the local database for '{}' with your master password",
@@ -502,11 +585,37 @@ async fn unlock_state(
                 iterations,
                 memory,
                 parallelism,
-                &protected_key,
-                &protected_private_key,
+                protected_key,
+                protected_private_key,
                 &db.protected_org_keys,
             ) {
                 Ok((keys, org_keys)) => {
+                    if yubikey_method
+                        && (db.yubikey_chalresp.is_none() || yubikey_failed)
+                        && rbw::yubikey::is_present()
+                    {
+                        match rbw::yubikey::enroll(
+                            &config.yubikey_helper,
+                            config.yubikey_slot,
+                            &keys,
+                        )
+                        .await
+                        {
+                            Ok(cached) => {
+                                db.yubikey_chalresp = Some(cached);
+                                if let Err(e) = save_db(&db).await {
+                                    eprintln!(
+                                        "failed to save YubiKey unlock key: {e:#}"
+                                    );
+                                }
+                            }
+                            Err(e) => {
+                                eprintln!(
+                                    "failed to enroll YubiKey challenge-response unlock: {e:#}"
+                                );
+                            }
+                        }
+                    }
                     unlock_success(state, keys, org_keys).await?;
                     break;
                 }
@@ -682,12 +791,12 @@ async fn decrypt_cipher(
         let memory = db.memory;
         let parallelism = db.parallelism;
 
-        let Some(protected_key) = db.protected_key else {
+        let Some(ref protected_key) = db.protected_key else {
             return Err(anyhow::anyhow!(
                 "failed to find protected key in db"
             ));
         };
-        let Some(protected_private_key) = db.protected_private_key else {
+        let Some(ref protected_private_key) = db.protected_private_key else {
             return Err(anyhow::anyhow!(
                 "failed to find protected private key in db"
             ));
@@ -721,8 +830,8 @@ async fn decrypt_cipher(
                 iterations,
                 memory,
                 parallelism,
-                &protected_key,
-                &protected_private_key,
+                protected_key,
+                protected_private_key,
                 &db.protected_org_keys,
             ) {
                 Ok(_) => {

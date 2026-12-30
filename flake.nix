@@ -33,7 +33,7 @@
         cargoLock.lockFile = ./Cargo.lock;
         nativeBuildInputs = [pkgs.makeWrapper];
         postInstall = ''
-          wrapProgram $out/bin/rbw-agent --prefix PATH : ${pkgs.lib.makeBinPath [helper pkgs.pinentry-qt]}
+          wrapProgram $out/bin/rbw-agent --prefix PATH : ${pkgs.lib.makeBinPath [helper pkgs.pinentry-qt pkgs.yubikey-personalization]}
           wrapProgram $out/bin/rbw --set-default RBW_AGENT $out/bin/rbw-agent
         '';
         doCheck = false;
@@ -49,7 +49,7 @@
         };
       };
       devShells.default = pkgs.mkShell {
-        packages = [toolchain python helper pkgs.just pkgs.alejandra pkgs.pkg-config pkgs.pinentry-qt];
+        packages = [toolchain python helper pkgs.just pkgs.alejandra pkgs.pkg-config pkgs.pinentry-qt pkgs.yubikey-personalization];
       };
       formatter = pkgs.alejandra;
     });

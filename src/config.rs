@@ -22,6 +22,10 @@ pub struct Config {
     pub login_method: LoginMethod,
     #[serde(default = "default_passkey_helper")]
     pub passkey_helper: String,
+    #[serde(default = "default_yubikey_helper")]
+    pub yubikey_helper: String,
+    #[serde(default = "default_yubikey_slot")]
+    pub yubikey_slot: u8,
     pub client_cert_path: Option<std::path::PathBuf>,
     // backcompat, no longer generated in new configs
     #[serde(skip_serializing)]
@@ -42,6 +46,8 @@ impl Default for Config {
             pinentry: default_pinentry(),
             login_method: LoginMethod::default(),
             passkey_helper: default_passkey_helper(),
+            yubikey_helper: default_yubikey_helper(),
+            yubikey_slot: default_yubikey_slot(),
             client_cert_path: None,
             device_id: None,
         }
@@ -63,10 +69,19 @@ pub enum LoginMethod {
     #[default]
     Password,
     Passkey,
+    Yubikey,
 }
 
 pub fn default_passkey_helper() -> String {
     "rbw-passkey".to_string()
+}
+
+pub fn default_yubikey_helper() -> String {
+    "ykchalresp".to_string()
+}
+
+pub fn default_yubikey_slot() -> u8 {
+    2
 }
 
 pub fn default_lock_timeout() -> u64 {
